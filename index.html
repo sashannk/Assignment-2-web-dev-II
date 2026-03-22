@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Weather + AQI Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body {
+    font-family: 'Segoe UI', sans-serif;
+    background: linear-gradient(120deg, #0f2027, #203a43, #2c5364);
+    color: #fff;
+    padding: 20px;
+}
+
+.container {
+    max-width: 1000px;
+    margin: auto;
+}
+
+h1 {
+    text-align: center;
+    margin-bottom: 25px;
+}
+
+.card {
+    background: rgba(255,255,255,0.08);
+    backdrop-filter: blur(10px);
+    padding: 20px;
+    border-radius: 15px;
+    margin-bottom: 20px;
+}
+
+.input-group {
+    display: flex;
+    gap: 10px;
+}
+
+input {
+    flex: 1;
+    padding: 10px;
+    border-radius: 8px;
+    border: none;
+}
+
+button {
+    padding: 10px 18px;
+    border-radius: 8px;
+    border: none;
+    background: #ff7e5f;
+    color: white;
+    cursor: pointer;
+}
+
+.weather-item {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px;
+    margin: 6px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.2);
+}
+
+.history button {
+    margin: 5px;
+    padding: 6px 14px;
+    border-radius: 20px;
+    background: #4facfe;
+}
+
+.clear-btn {
+    background: crimson;
+    margin-top: 10px;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>🌦 Weather + AQI Dashboard</h1>
+
+<div class="card">
+    <div class="input-group">
+        <input id="cityInput" placeholder="Enter city">
+        <button id="searchBtn">Search</button>
+    </div>
+</div>
+
+<div class="card">
+    <h3>Weather Info</h3>
+    <div id="weather"></div>
+</div>
+
+<div class="card">
+    <h3>Search History</h3>
+    <div class="history" id="history"></div>
+    <button class="clear-btn" onclick="clearHistory()">Clear History</button>
+</div>
+
+</div>
+
+<script>
+const API_KEY = "796be7f47c25c0c581f6b13d28801051";
+
+const weatherBox = document.getElementById("weather");
+const historyBox = document.getElementById("history");
+
+/* ---------- WEATHER ---------- */
+async function getWeather(city) {
+    const res = await fetch(`https://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${API_KEY}&units=metric`);
+    if (!res.ok) throw new Error("City not found");
+    return await res.json();
+}
+
+/* ---------- AQI ---------- */
+async function getAQI(lat, lon) {
+    const res = await fetch(`https://api.openweathermap.org/data/2.5/air_pollution?lat=${lat}&lon=${lon}&appid=${API_KEY}`);
+    const data = await res.json();
+    return data.list[0].main.aqi;
+}
+
+function aqiText(aqi) {
+    const levels = ["Good", "Fair", "Moderate", "Poor", "Very Poor"];
+    return levels[aqi - 1];
+}
+
+/* ---------- RENDER ---------- */
+function renderWeather(d, aqi) {
+    weatherBox.innerHTML = `
+        <div class="weather-item"><span>City</span><span>${d.name}</span></div>
+        <div class="weather-item"><span>Temp</span><span>${d.main.temp} °C</span></div>
+        <div class="weather-item"><span>Weather</span><span>${d.weather[0].main}</span></div>
+        <div class="weather-item"><span>Humidity</span><span>${d.main.humidity}%</span></div>
+        <div class="weather-item"><span>Wind</span><span>${d.wind.speed} m/s</span></div>
+        <div class="weather-item"><span>AQI</span><span>${aqiText(aqi)}</span></div>
+    `;
+}
+
+/* ---------- SAVE HISTORY ---------- */
+function saveHistory(city) {
+    let history = JSON.parse(localStorage.getItem("weatherHistory")) || [];
+
+    // FIX old corrupted data
+    history = history.map(item =>
+        typeof item === "object" ? item.name : item
+    );
+
+    if (!history.includes(city)) {
+        history.push(city);
+    }
+
+    localStorage.setItem("weatherHistory", JSON.stringify(history));
+    showHistory();
+}
+
+/* ---------- SHOW HISTORY ---------- */
+function showHistory() {
+    let history = JSON.parse(localStorage.getItem("weatherHistory")) || [];
+
+    historyBox.innerHTML = "";
+
+    history.forEach(item => {
+        let city = typeof item === "object" ? item.name : item;
+
+        if (!city) return;
+
+        const btn = document.createElement("button");
+        btn.textContent = city;
+        btn.onclick = () => search(city);
+        historyBox.appendChild(btn);
+    });
+}
+
+/* ---------- CLEAR HISTORY ---------- */
+function clearHistory() {
+    localStorage.removeItem("weatherHistory");
+    showHistory();
+}
+
+/* ---------- SEARCH ---------- */
+async function search(city) {
+    weatherBox.innerHTML = "Loading...";
+    try {
+        const data = await getWeather(city);
+        const aqi = await getAQI(data.coord.lat, data.coord.lon);
+        renderWeather(data, aqi);
+        saveHistory(data.name);
+    } catch (err) {
+        weatherBox.innerHTML = `<p style="color:red">${err.message}</p>`;
+    }
+}
+
+/* ---------- EVENTS ---------- */
+document.getElementById("searchBtn").onclick = () => {
+    const city = cityInput.value.trim();
+    if (city) search(city);
+};
+
+cityInput.addEventListener("keydown", e => {
+    if (e.key === "Enter") {
+        const city = cityInput.value.trim();
+        if (city) search(city);
+    }
+});
+
+/* ---------- IMPORTANT FIX ---------- */
+// Clear old broken data ONCE (prevents [object Object])
+(function cleanOldData() {
+    let history = JSON.parse(localStorage.getItem("weatherHistory")) || [];
+    if (history.length && typeof history[0] === "object") {
+        localStorage.removeItem("weatherHistory");
+    }
+})();
+
+/* ---------- INITIAL LOAD ---------- */
+showHistory();
+</script>
+</body>
+</html>
